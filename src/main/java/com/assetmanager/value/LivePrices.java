@@ -168,14 +168,36 @@ public class LivePrices
 	 */
 	public int buyPrice(int itemId, Patience patience)
 	{
-		Price p = prices.get(itemId);
-		Volume hour = volumes.get(itemId);
+		return offerPrice(prices.get(itemId), volumes.get(itemId), true, patience);
+	}
+
+	/**
+	 * What a GE offer should ask, waiting as long as the player will: buy low and sell high when patient, meet the
+	 * other side when not. 0 if the price can't be relied on (see {@link #offerPrice(Price, Volume, boolean, Patience)}).
+	 */
+	public int offerPrice(int itemId, boolean buy, Patience patience)
+	{
+		return offerPrice(prices.get(itemId), volumes.get(itemId), buy, patience);
+	}
+
+	/**
+	 * A buy or sell offer's price. 0 if it can't be relied on: nothing traded in the last hour, or the spread is so wide
+	 * that the item barely trades. The latest trade on each side can be a one-off, so it's checked against the last
+	 * hour's average: the higher of the two when buying and the lower when selling, so the offer still fills.
+	 * <ul>
+	 * <li>Instantly: buy at what buyers have been paying, sell at what sellers have been accepting.</li>
+	 * <li>Within an hour: the midpoint.</li>
+	 * <li>Longer: buy 1 gp over what sellers accept, sell 1 gp under what buyers pay, and wait for the other side.</li>
+	 * </ul>
+	 */
+	static int offerPrice(Price p, Volume hour, boolean buy, Patience patience)
+	{
 		if (p == null || hour == null || hour.getHigh() + hour.getLow() == 0)
 		{
 			return 0;
 		}
-		int high = Math.max(p.getHigh(), hour.getAvgHigh());
-		int low = Math.max(p.getLow(), hour.getAvgLow());
+		int high = buy ? Math.max(p.getHigh(), hour.getAvgHigh()) : lower(p.getHigh(), hour.getAvgHigh());
+		int low = buy ? Math.max(p.getLow(), hour.getAvgLow()) : lower(p.getLow(), hour.getAvgLow());
 		if (high <= 0 || low <= 0 || (long) high > (long) low * GePrice.MAX_SPREAD)
 		{
 			return 0;
@@ -183,13 +205,12 @@ public class LivePrices
 		switch (patience.getPrice())
 		{
 			case INSTANT:
-				// Paying what buyers have been paying fills right away
-				return high;
+				return buy ? high : low;
 			case MIDPOINT:
 				return (int) (((long) high + low + 1) / 2);
 			default:
-				// Offering what sellers have been accepting fills in time
-				return Math.max(low, Math.min(high, low + 1));
+				// Waiting for the other side, within the spread
+				return buy ? Math.max(low, Math.min(high, low + 1)) : Math.min(high, Math.max(low, high - 1));
 		}
 	}
 

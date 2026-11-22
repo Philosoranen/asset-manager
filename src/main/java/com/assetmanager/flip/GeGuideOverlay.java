@@ -1,6 +1,7 @@
 package com.assetmanager.flip;
 
 import com.assetmanager.AssetManagerConfig;
+import com.assetmanager.keep.KeepGuard;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -28,7 +29,8 @@ import net.runelite.client.util.Text;
 /**
  * At the GE, while a flip is being bought (see {@link GeGuider}): an outline on what to click next. An empty slot's
  * Buy button, the price and quantity buttons until they match, then Confirm, and Collect when an offer for the flip
- * has finished. What's left to buy is on the side panel.
+ * has finished. What's left to buy is on the side panel. For any other offer with a suggested price: the price button
+ * until it matches, then Confirm (a sell offer dipping into kept items is left to {@link com.assetmanager.keep.GeKeepOverlay}).
  */
 @Singleton
 public class GeGuideOverlay extends Overlay
@@ -39,13 +41,15 @@ public class GeGuideOverlay extends Overlay
 	private final Client client;
 	private final GeGuider guider;
 	private final AssetManagerConfig config;
+	private final KeepGuard keepGuard;
 
 	@Inject
-	GeGuideOverlay(Client client, GeGuider guider, AssetManagerConfig config)
+	GeGuideOverlay(Client client, GeGuider guider, AssetManagerConfig config, KeepGuard keepGuard)
 	{
 		this.client = client;
 		this.guider = guider;
 		this.config = config;
+		this.keepGuard = keepGuard;
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_WIDGETS);
 	}
@@ -55,16 +59,29 @@ public class GeGuideOverlay extends Overlay
 	{
 		GeGuide guide = guider.getGuide();
 		Widget ge = client.getWidget(InterfaceID.GeOffers.UNIVERSE);
-		if (guide == null || ge == null || ge.isHidden())
+		if (ge == null || ge.isHidden())
 		{
 			return null;
 		}
 		g.setFont(FontManager.getRunescapeSmallFont());
 
 		Widget setup = client.getWidget(InterfaceID.GeOffers.SETUP);
+		if (setup != null && !setup.isHidden() && config.geOfferHighlight())
+		{
+			GeGuider.OfferPrice offer = guider.offerPrice();
+			if (offer != null)
+			{
+				guideOffer(g, offer, setup);
+				return null;
+			}
+		}
+		if (guide == null)
+		{
+			return null;
+		}
 		Widget index = client.getWidget(InterfaceID.GeOffers.INDEX);
 		GeGuider.Fill fill = guider.fill();
-		if (fill != null)
+		if (fill != null && fill.isGuide())
 		{
 			// The chatbox has its own line to click when that's on
 			Widget chat = guider.isFillLineShown() ? null : client.getWidget(InterfaceID.Chatbox.MES_TEXT);
@@ -110,20 +127,9 @@ public class GeGuideOverlay extends Overlay
 		boolean qtyRight = client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY) == qty;
 		// The price is a long varp, since prices can go past 2.1b
 		boolean priceRight = client.getVarpLongValue(VarPlayerID.GE_NEWOFFER_PRICE) == item.getPrice();
-		// Matched by menu option, or failing that by the "..." label: the quantity's is left, the price's right
-		List<Widget> dots = new ArrayList<>();
-		findText(setup, "...", dots);
-		dots.sort((a, b) -> Integer.compare(a.getBounds().x, b.getBounds().x));
-		Widget qtyButton = find(setup, GeGuideOverlay::isQuantityButton);
-		Widget priceButton = find(setup, GeGuideOverlay::isPriceButton);
-		if (qtyButton == null && dots.size() == 2)
-		{
-			qtyButton = dots.get(0);
-		}
-		if (priceButton == null && dots.size() == 2)
-		{
-			priceButton = dots.get(1);
-		}
+		Widget[] buttons = buttons(setup);
+		Widget qtyButton = buttons[0];
+		Widget priceButton = buttons[1];
 		List<String> missed = new ArrayList<>();
 		String qtyText = "Enter " + QuantityFormatter.formatNumber(qty);
 		if (!qtyRight && !outline(g, qtyButton, qtyText, NEXT))
@@ -144,6 +150,52 @@ public class GeGuideOverlay extends Overlay
 		{
 			outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), "Confirm", GOOD);
 		}
+	}
+
+	/** Any other offer: the price button until it's the suggested price, then Confirm. */
+	private void guideOffer(Graphics2D g, GeGuider.OfferPrice offer, Widget setup)
+	{
+		boolean priceRight = client.getVarpLongValue(VarPlayerID.GE_NEWOFFER_PRICE) == offer.getPrice();
+		if (!priceRight)
+		{
+			String text = "Enter " + QuantityFormatter.formatNumber(offer.getPrice()) + " gp";
+			if (!outline(g, buttons(setup)[1], text, NEXT))
+			{
+				Rectangle s = setup.getBounds();
+				label(g, "Price: " + QuantityFormatter.formatNumber(offer.getPrice()) + " gp", s.x + s.width / 2,
+					s.y + s.height + 14, NEXT);
+			}
+			return;
+		}
+		// Selling into kept items: the keep overlay outlines the quantity and blocks Confirm
+		KeepGuard.GeSale sale = offer.isBuy() ? null : keepGuard.geSale();
+		if (sale != null && sale.isTooMany() || client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY) <= 0)
+		{
+			return;
+		}
+		outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), "Confirm", GOOD);
+	}
+
+	/**
+	 * The offer screen's "..." buttons, quantity then price, either null if not found. Matched by menu option, or
+	 * failing that by the "..." label: the quantity's is left, the price's right.
+	 */
+	private static Widget[] buttons(Widget setup)
+	{
+		List<Widget> dots = new ArrayList<>();
+		findText(setup, "...", dots);
+		dots.sort((a, b) -> Integer.compare(a.getBounds().x, b.getBounds().x));
+		Widget qtyButton = find(setup, GeGuideOverlay::isQuantityButton);
+		Widget priceButton = find(setup, GeGuideOverlay::isPriceButton);
+		if (qtyButton == null && dots.size() == 2)
+		{
+			qtyButton = dots.get(0);
+		}
+		if (priceButton == null && dots.size() == 2)
+		{
+			priceButton = dots.get(1);
+		}
+		return new Widget[]{qtyButton, priceButton};
 	}
 
 	/** The offers: Collect for a finished one of the flip's, and an empty slot's Buy button for the next item. */

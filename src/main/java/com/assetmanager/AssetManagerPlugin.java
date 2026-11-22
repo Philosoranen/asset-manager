@@ -123,6 +123,7 @@ import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.game.chatbox.ChatboxPanelManager;
+import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -188,6 +189,8 @@ public class AssetManagerPlugin extends Plugin
 	private AssetManagerConfig config;
 	@Inject
 	private OverlayManager overlayManager;
+	@Inject
+	private KeyManager keyManager;
 	@Inject
 	private SuggestionOverlay suggestionOverlay;
 	@Inject
@@ -379,6 +382,7 @@ public class AssetManagerPlugin extends Plugin
 		overlayManager.add(shopRatesOverlay);
 		geGuider.setOnChange(() -> dirty = true);
 		eventBus.register(geGuider);
+		keyManager.registerKeyListener(geGuider);
 		overlayManager.add(geGuideOverlay);
 		livePrices.setOnUpdate(() -> clientThread.invokeLater(() ->
 		{
@@ -417,6 +421,7 @@ public class AssetManagerPlugin extends Plugin
 		overlayManager.remove(shopFlipOverlay);
 		overlayManager.remove(shopRatesOverlay);
 		eventBus.unregister(geGuider);
+		keyManager.unregisterKeyListener(geGuider);
 		clientThread.invoke(geGuider::shutDown);
 		overlayManager.remove(geGuideOverlay);
 		geGuider.setOnChange(() -> {});
@@ -1108,12 +1113,12 @@ public class AssetManagerPlugin extends Plugin
 		shopSellOverlay.setContext(config.shopSellCounts() ? new ShopSellOverlay.Context(perks, config.minShopGain(),
 			natureRuneCost(mode), mode.canUseGrandExchange(), keepRules, holdings) : null);
 		geCofferOverlay.setShortfall(mode.canUseCoffer() ? Math.max(0, in.target - in.balance) : 0);
+		geCofferOverlay.setTarget(in.target);
 		geCofferOverlay.setCofferKnown(cofferTracker.isKnown());
 		shopFlipper.setCanUseGe(mode.canUseGrandExchange());
 		// The top-up plan buys what reaches the target; "all worth sacrificing" has no limit
 		shopFlipper.setCofferRoom(!mode.canUseCoffer() ? 0 : config.cofferSuggestions() == CofferSuggestionMode.ALL ? Long.MAX_VALUE
 			: Math.max(0, in.target - in.balance));
-		geCofferOverlay.setTarget(in.target);
 		priceTooltip.setContext(new PriceTooltip.Context(mode, natureRuneCost(mode), perks, in.sellRules,
 			saleResult.getSkippedShops(), destinations.getSuggestions().getShop(), shopCatalog, keepRules, holdings));
 		bankViews.update(destinations);

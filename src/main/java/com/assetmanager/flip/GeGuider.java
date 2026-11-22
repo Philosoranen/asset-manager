@@ -1,8 +1,12 @@
 package com.assetmanager.flip;
 
 import com.assetmanager.AssetManagerConfig;
+import com.assetmanager.keep.KeepGuard;
+import com.assetmanager.value.LivePrices;
+import com.assetmanager.value.Patience;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,12 +21,15 @@ import net.runelite.api.FontID;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.GrandExchangeOffer;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GrandExchangeOfferChanged;
 import net.runelite.api.events.GrandExchangeSearched;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
@@ -34,6 +41,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.input.KeyListener;
 import net.runelite.client.util.QuantityFormatter;
 import net.runelite.client.util.Text;
 
@@ -41,11 +49,12 @@ import net.runelite.client.util.Text;
  * Guides the player through buying a flip on the GE: keeps the chosen flip and how far its buying has got (see
  * {@link GeGuide}), shows its next item first in the GE's item search, and fills in an offer's price or quantity when
  * the player clicks the line it adds to the chatbox. One click fills in one box; the player still presses Enter and
- * confirms each offer.
+ * confirms each offer. For any other offer, the same line suggests a price and quantity (see {@link #offerPrice}). The
+ * fill-in hotkey does what clicking the line does.
  */
 @Slf4j
 @Singleton
-public class GeGuider
+public class GeGuider implements KeyListener
 {
 	private static final String KEY_GUIDE = "geGuide";
 	/** GE_NEWOFFER_TYPE for a sell offer; a buy is 0. */
@@ -67,13 +76,37 @@ public class GeGuider
 		SEARCH
 	}
 
-	/** What can be filled in now: {@code value} for a price or quantity, or {@code item} to find in the search. */
+	/**
+	 * What can be filled in now: {@code value} for a price or quantity, or {@code item} to find in the search. A flip's
+	 * fill has its {@code item}; a price suggested for any other offer has none, and may have a {@code note}.
+	 */
 	@Value
 	public static class Fill
 	{
 		Ask ask;
 		GeGuide.Item item;
 		long value;
+		/** A warning to show with it, e.g. that the offer will be slow; null if none. */
+		String note;
+
+		Fill(Ask ask, GeGuide.Item item, long value)
+		{
+			this(ask, item, value, null);
+		}
+
+		Fill(Ask ask, GeGuide.Item item, long value, String note)
+		{
+			this.ask = ask;
+			this.item = item;
+			this.value = value;
+			this.note = note;
+		}
+
+		/** Whether it's for the flip being bought, rather than a suggested price for any offer. */
+		public boolean isGuide()
+		{
+			return item != null;
+		}
 	}
 
 	private final Client client;
@@ -81,6 +114,8 @@ public class GeGuider
 	private final ConfigManager configManager;
 	private final ItemManager itemManager;
 	private final AssetManagerConfig config;
+	private final LivePrices livePrices;
+	private final KeepGuard keepGuard;
 	private final Gson gson;
 
 	/** The flip being bought; null when none. */
@@ -96,11 +131,17 @@ public class GeGuider
 	private String lastAsk;
 	/** The GE's "last searched" item has been set to the guide's. */
 	private boolean lastSearchedSet;
+	/** What the fill-in hotkey fills in, as of the last client tick; null if nothing. */
+	private volatile Fill hotkeyFill;
+	/** The hotkey was pressed to fill in, so the character it types is swallowed. */
+	private volatile boolean swallowTyped;
 
 	@Inject
 	GeGuider(Client client, ClientThread clientThread, ConfigManager configManager, ItemManager itemManager,
-		AssetManagerConfig config, Gson gson)
+		AssetManagerConfig config, LivePrices livePrices, KeepGuard keepGuard, Gson gson)
 	{
+		this.keepGuard = keepGuard;
+		this.livePrices = livePrices;
 		this.client = client;
 		this.clientThread = clientThread;
 		this.configManager = configManager;
@@ -211,6 +252,7 @@ public class GeGuider
 	{
 		Fill f = fill();
 		updateFillLine(f);
+		hotkeyFill = f == null || f.getAsk() == Ask.SEARCH ? null : f;
 		GeGuide g = guide;
 		GeGuide.Item next = g == null ? null : g.next();
 		Widget ge = client.getWidget(InterfaceID.GeOffers.UNIVERSE);
@@ -312,14 +354,10 @@ public class GeGuider
 	public Fill fill()
 	{
 		GeGuide g = guide;
-		if (g == null)
-		{
-			return null;
-		}
 		int mode = client.getVarcIntValue(VarClientID.MESLAYERMODE);
 		if (mode == INPUT_GE_SEARCH)
 		{
-			GeGuide.Item next = g.next();
+			GeGuide.Item next = g == null ? null : g.next();
 			return next == null ? null : new Fill(Ask.SEARCH, next, 0);
 		}
 		// The price box may not use the same input mode as the quantity box, so it's told apart by its question
@@ -327,9 +365,8 @@ public class GeGuider
 		{
 			return null;
 		}
-		GeGuide.Item item = setupItem(g);
 		Widget title = client.getWidget(InterfaceID.Chatbox.MES_TEXT);
-		if (item == null || title == null || title.isHidden() || title.getText() == null)
+		if (title == null || title.isHidden() || title.getText() == null)
 		{
 			return null;
 		}
@@ -339,14 +376,165 @@ public class GeGuider
 			lastAsk = ask;
 			log.debug("GE guide: chatbox asks \"{}\" in input mode {}", ask, mode);
 		}
-		if (ask.contains("price"))
+		boolean price = ask.contains("price");
+		GeGuide.Item item = g == null ? null : setupItem(g);
+		if (item != null)
 		{
-			return new Fill(Ask.PRICE, item, item.getPrice());
+			if (price)
+			{
+				return new Fill(Ask.PRICE, item, item.getPrice());
+			}
+			int qty = g.toOrder(item.getItemId());
+			if ((ask.contains("how many") || ask.contains("quantity")) && qty > 0)
+			{
+				return new Fill(Ask.QUANTITY, item, qty);
+			}
+			return null;
 		}
-		int qty = g.toOrder(item.getItemId());
-		if ((ask.contains("how many") || ask.contains("quantity")) && qty > 0)
+		if (price)
 		{
-			return new Fill(Ask.QUANTITY, item, qty);
+			OfferPrice o = offerPrice();
+			return o == null ? null : new Fill(Ask.PRICE, null, o.getPrice(), o.getNote());
+		}
+		if (ask.contains("how many") || ask.contains("quantity"))
+		{
+			int qty = offerQuantity();
+			return qty <= 0 ? null : new Fill(Ask.QUANTITY, null, qty);
+		}
+		return null;
+	}
+
+	/**
+	 * The quantity to suggest for the offer being set up, when it isn't for the flip being bought; 0 if none. Selling:
+	 * as many as are in the inventory (noted or not), less any being kept. Buying: no more than the buy limit, what
+	 * usually trades on the GE in the player's offer patience, or what the coins in the inventory pay for at the
+	 * suggested price.
+	 */
+	int offerQuantity()
+	{
+		if (!config.geOfferQuantity())
+		{
+			return 0;
+		}
+		Widget setup = client.getWidget(InterfaceID.GeOffers.SETUP);
+		GeGuide g = guide;
+		int itemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
+		if (setup == null || setup.isHidden() || itemId <= 0 || g != null && setupItem(g) != null)
+		{
+			return 0;
+		}
+		ItemContainer inv = client.getItemContainer(InventoryID.INV);
+		if (client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) == GE_SELL)
+		{
+			int noted = itemManager.getItemComposition(itemId).getLinkedNoteId();
+			long held = inv == null ? 0 : (long) inv.count(itemId) + (noted > 0 ? inv.count(noted) : 0);
+			KeepGuard.GeSale sale = keepGuard.geSale();
+			return (int) Math.min(held, sale == null ? Integer.MAX_VALUE : sale.getCanSell());
+		}
+		Patience patience = config.geOfferPatience();
+		int price = livePrices.offerPrice(itemId, true, patience);
+		LivePrices.Info info = livePrices.info(itemId);
+		return buyQuantity(inv == null ? 0 : inv.count(ItemID.COINS), price, info == null ? 0 : info.getLimit(),
+			patience.tradesIn(livePrices.tradesPerHour(itemId)));
+	}
+
+	/**
+	 * How many to buy: what the coins pay for, but no more than the buy limit or what trades in the player's patience.
+	 *
+	 * @param limit  the buy limit per 4 hours, or 0 if unknown
+	 * @param trades how many trade in the player's patience, or -1 if unknown
+	 * @return 0 if no price is known
+	 */
+	static int buyQuantity(long coins, long price, int limit, long trades)
+	{
+		if (price <= 0)
+		{
+			return 0;
+		}
+		long qty = coins / price;
+		if (limit > 0)
+		{
+			qty = Math.min(qty, limit);
+		}
+		if (trades >= 0)
+		{
+			qty = Math.min(qty, trades);
+		}
+		return (int) Math.min(qty, Integer.MAX_VALUE);
+	}
+
+	/** A price suggested for an offer that isn't for the flip being bought. */
+	@Value
+	public static class OfferPrice
+	{
+		boolean buy;
+		long price;
+		/** A warning, e.g. that the offer will be slow; null if none. */
+		String note;
+	}
+
+	/**
+	 * The price to suggest for the buy or sell offer being set up, from live prices and the player's offer patience;
+	 * null if the offer is for the flip being bought (it has its own price), that side is turned off, or there's no
+	 * price to rely on.
+	 */
+	public OfferPrice offerPrice()
+	{
+		Widget setup = client.getWidget(InterfaceID.GeOffers.SETUP);
+		if (setup == null || setup.isHidden())
+		{
+			return null;
+		}
+		GeGuide g = guide;
+		if (g != null && setupItem(g) != null)
+		{
+			return null;
+		}
+		boolean buy = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) != GE_SELL;
+		if (buy ? !config.geOfferBuyPrice() : !config.geOfferSellPrice())
+		{
+			return null;
+		}
+		int itemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
+		Patience patience = config.geOfferPatience();
+		int price = itemId <= 0 ? 0 : livePrices.offerPrice(itemId, buy, patience);
+		if (price <= 0)
+		{
+			return null;
+		}
+		String note = null;
+		if (config.geOfferWaitWarning())
+		{
+			LivePrices.Info info = livePrices.info(itemId);
+			note = slowNote(buy, client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY), livePrices.tradesPerHour(itemId),
+				info == null ? 0 : info.getLimit(), patience);
+		}
+		return new OfferPrice(buy, price, note);
+	}
+
+	/**
+	 * Why an offer for {@code quantity} won't fill in the player's patience, or null if it should: more than the buy
+	 * limit allows in 4 hours, or more than usually trade on the GE in that time.
+	 *
+	 * @param perHour about how many trade an hour, or -1 if unknown
+	 * @param limit   the buy limit per 4 hours, or 0 if unknown
+	 */
+	static String slowNote(boolean buy, int quantity, long perHour, int limit, Patience patience)
+	{
+		if (quantity <= 0)
+		{
+			return null;
+		}
+		if (buy && limit > 0 && quantity > limit)
+		{
+			return "buy limit is " + QuantityFormatter.formatNumber(limit) + " per 4 hours";
+		}
+		long trades = patience.tradesIn(perHour);
+		if (trades >= 0 && quantity > trades)
+		{
+			double hours = patience.getHours();
+			String time = hours < 1 ? Math.round(hours * 60) + " min" : hours == 1 ? "an hour" : Math.round(hours) + " hours";
+			return "slow: ~" + QuantityFormatter.formatNumber(trades) + " trade in " + time;
 		}
 		return null;
 	}
@@ -362,7 +550,34 @@ public class GeGuider
 		return g.item(client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH));
 	}
 
-	/** Fills in the price or quantity box with the flip's. Client thread. */
+	@Override
+	public void keyTyped(KeyEvent e)
+	{
+		if (swallowTyped)
+		{
+			swallowTyped = false;
+			e.consume();
+		}
+	}
+
+	/** The fill-in hotkey fills in the price or quantity box, as clicking the line does; the key isn't typed. */
+	@Override
+	public void keyPressed(KeyEvent e)
+	{
+		if (hotkeyFill != null && config.geFillHotkey().matches(e))
+		{
+			e.consume();
+			swallowTyped = true;
+			clientThread.invoke(this::applyFill);
+		}
+	}
+
+	@Override
+	public void keyReleased(KeyEvent e)
+	{
+	}
+
+	/** Fills in the price or quantity box with the flip's, or the suggested one. Client thread. */
 	private void applyFill()
 	{
 		Fill f = fill();
@@ -385,7 +600,8 @@ public class GeGuider
 	 */
 	private void updateFillLine(Fill f)
 	{
-		boolean show = f != null && f.getAsk() != Ask.SEARCH && config.geGuideClick();
+		// Suggested prices for other offers have their own settings, checked when they're worked out
+		boolean show = f != null && f.getAsk() != Ask.SEARCH && (!f.isGuide() || config.geGuideClick());
 		Widget layer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
 		Widget title = client.getWidget(InterfaceID.Chatbox.MES_TEXT);
 		if (!show || layer == null || title == null)
@@ -425,11 +641,11 @@ public class GeGuider
 		}
 	}
 
-	/** "Click here to enter 3,500". */
+	/** "Click here to enter 3,500 gp", with any note: "(slow: ~40 trade in an hour)". */
 	private String fillText(Fill f)
 	{
 		String amount = QuantityFormatter.formatNumber(f.getValue()) + (f.getAsk() == Ask.PRICE ? " gp" : "");
-		return "Click here to enter " + amount;
+		return "Click here to enter " + amount + (f.getNote() == null ? "" : " (" + f.getNote() + ")");
 	}
 
 	private static boolean isChild(Widget parent, Widget child)

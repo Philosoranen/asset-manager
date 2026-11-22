@@ -5,10 +5,12 @@ import com.assetmanager.flip.Flip;
 import com.assetmanager.flip.FlipSort;
 import com.assetmanager.value.GePrice;
 import com.assetmanager.value.Patience;
+import java.awt.event.KeyEvent;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.config.Range;
 
 @ConfigGroup(AssetManagerConfig.GROUP)
@@ -618,5 +620,102 @@ public interface AssetManagerConfig extends Config
 	default GeOrder geOrder()
 	{
 		return GeOrder.VALUE;
+	}
+
+	@ConfigSection(
+		name = "GE offers",
+		description = "Help pricing your own Grand Exchange offers. Needs live GE prices.",
+		position = 7
+	)
+	String offerSection = "offers";
+
+	@ConfigItem(
+		keyName = "geOfferPatience",
+		name = "Offer patience",
+		description = "How long you'll wait for your GE offers to fill. The longer, the lower you buy and the higher you sell."
+			+ " Instantly: meet the other side. Within an hour: the midpoint. A few hours or overnight: 1 gp over what sellers"
+			+ " accept when buying, 1 gp under what buyers pay when selling.",
+		section = offerSection,
+		position = 0
+	)
+	default Patience geOfferPatience()
+	{
+		return Patience.HOUR;
+	}
+
+	@ConfigItem(
+		keyName = "geOfferBuyPrice",
+		name = "Suggest buy prices",
+		description = "In a buy offer's price box, show a line to click to fill in a price for your offer patience",
+		section = offerSection,
+		position = 1
+	)
+	default boolean geOfferBuyPrice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "geOfferSellPrice",
+		name = "Suggest sell prices",
+		description = "In a sell offer's price box, show a line to click to fill in a price for your offer patience",
+		section = offerSection,
+		position = 2
+	)
+	default boolean geOfferSellPrice()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "geOfferQuantity",
+		name = "Suggest quantities",
+		description = "In an offer's quantity box, show a line to click to fill in a quantity. Selling: what's in your"
+			+ " inventory, less any you keep. Buying: what your coins pay for, up to the buy limit and what usually trades"
+			+ " in your offer patience.",
+		section = offerSection,
+		position = 3
+	)
+	default boolean geOfferQuantity()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "geOfferHighlight",
+		name = "Highlight offer buttons",
+		description = "On the offer screen, outline the price's \"...\" button until it's the suggested price, then Confirm."
+			+ " A sell offer dipping into kept items has its quantity outlined instead (see Protect kept items).",
+		section = offerSection,
+		position = 4
+	)
+	default boolean geOfferHighlight()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "geOfferWaitWarning",
+		name = "Warn about slow offers",
+		description = "Say so on the price line when your offer's quantity is more than usually trades in your offer patience,"
+			+ " or more than the item's buy limit",
+		section = offerSection,
+		position = 5
+	)
+	default boolean geOfferWaitWarning()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "geFillHotkey",
+		name = "Fill-in hotkey",
+		description = "Fills in a GE price or quantity box with the suggested amount, like clicking the line above it",
+		section = offerSection,
+		position = 6
+	)
+	default Keybind geFillHotkey()
+	{
+		return new Keybind(KeyEvent.VK_BACK_SLASH, 0);
 	}
 }
