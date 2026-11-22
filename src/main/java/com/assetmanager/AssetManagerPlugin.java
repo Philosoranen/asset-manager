@@ -1113,6 +1113,7 @@ public class AssetManagerPlugin extends Plugin
 		// The top-up plan buys what reaches the target; "all worth sacrificing" has no limit
 		shopFlipper.setCofferRoom(!mode.canUseCoffer() ? 0 : config.cofferSuggestions() == CofferSuggestionMode.ALL ? Long.MAX_VALUE
 			: Math.max(0, in.target - in.balance));
+		geCofferOverlay.setTarget(in.target);
 		priceTooltip.setContext(new PriceTooltip.Context(mode, natureRuneCost(mode), perks, in.sellRules,
 			saleResult.getSkippedShops(), destinations.getSuggestions().getShop(), shopCatalog, keepRules, holdings));
 		bankViews.update(destinations);

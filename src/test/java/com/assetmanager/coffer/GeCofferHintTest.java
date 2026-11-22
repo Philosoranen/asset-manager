@@ -14,7 +14,7 @@ public class GeCofferHintTest
 	@Test
 	public void cofferBeatsAnOfferAtTheGuidePrice()
 	{
-		GeCofferHint h = GeCofferHint.of(ITEM, 100_000, 3, 1_000_000);
+		GeCofferHint h = GeCofferHint.of(ITEM, 100_000, 3, 1_000_000, 5_000_000);
 		assertEquals(3, h.getUnits());
 		assertEquals(315_000, h.getCofferValue());
 		assertEquals(294_000, h.getSaleValue()); // after 2% tax
@@ -24,28 +24,37 @@ public class GeCofferHintTest
 	@Test
 	public void onlyAsManyAsFillTheCoffer()
 	{
-		GeCofferHint h = GeCofferHint.of(ITEM, 100_000, 10, 200_000);
+		GeCofferHint h = GeCofferHint.of(ITEM, 100_000, 10, 200_000, 5_000_000);
 		assertEquals(2, h.getUnits());
 		assertEquals(10, h.getQuantity());
+		// 45k left after one: a second would go 60k past a 200k target, over the 10k (5%) allowed
+		assertEquals(1, GeCofferHint.of(ITEM, 100_000, 10, 150_000, 200_000).getUnits());
+	}
+
+	@Test
+	public void nothingWhenTheItemIsWorthFarMoreThanTheShortfall()
+	{
+		ItemValues horn = new ItemValues(3, "Nihil horn", 300_000_000, 300_000_000, 0, 300_000_000, true);
+		assertNull(GeCofferHint.of(horn, 300_000_000, 1, 290_000, 5_000_000));
 	}
 
 	@Test
 	public void nothingWhenTheCofferIsFull()
 	{
-		assertNull(GeCofferHint.of(ITEM, 100_000, 3, 0));
+		assertNull(GeCofferHint.of(ITEM, 100_000, 3, 0, 5_000_000));
 	}
 
 	@Test
 	public void nothingWhenTheOfferPaysMore()
 	{
-		assertNull(GeCofferHint.of(ITEM, 108_000, 3, 1_000_000)); // 105,840 after tax
+		assertNull(GeCofferHint.of(ITEM, 108_000, 3, 1_000_000, 5_000_000)); // 105,840 after tax
 	}
 
 	@Test
 	public void nothingForItemsTheCofferRefuses()
 	{
 		ItemValues cheap = new ItemValues(2, "Cheap", 9_000, 9_000, 100, 9_000, true);
-		assertNull(GeCofferHint.of(cheap, 5_000, 3, 1_000_000));
+		assertNull(GeCofferHint.of(cheap, 5_000, 3, 1_000_000, 5_000_000));
 	}
 
 	@Test

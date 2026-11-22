@@ -12,6 +12,9 @@ import java.util.Map;
  */
 public final class CofferPlanner
 {
+	/** The coffer may end up at most this fraction over the target: 5%. */
+	private static final int OVERSHOOT_DIVISOR = 20;
+
 	private CofferPlanner()
 	{
 	}
@@ -53,14 +56,40 @@ public final class CofferPlanner
 		return candidates;
 	}
 
+	/** How far past the target a top-up may take the coffer: 5% of the target. */
+	public static long overshootAllowed(long target)
+	{
+		return Math.max(0, target) / OVERSHOOT_DIVISOR;
+	}
+
+	/**
+	 * How many of an item to sacrifice towards a shortfall: units are added until the target is reached, but never
+	 * one that would take the coffer more than {@code overshoot} past it, so a 300m item never tops up a 290k gap.
+	 */
+	public static int unitsFor(long needed, long overshoot, long cofferUnit, int quantity)
+	{
+		if (needed <= 0 || cofferUnit <= 0 || quantity <= 0)
+		{
+			return 0;
+		}
+		long whole = needed / cofferUnit;
+		if (whole >= quantity)
+		{
+			return quantity;
+		}
+		long rest = needed - whole * cofferUnit;
+		return (int) (rest > 0 && cofferUnit - rest <= overshoot ? whole + 1 : whole);
+	}
+
 	/**
 	 * Greedily picks the most efficient items until the target is met, then falls back to bank coins
-	 * (deposited 1:1).
+	 * (deposited 1:1). Stops once the target is reached and skips items that would take the coffer more than 5% past it.
 	 */
 	public static CofferPlan plan(List<CofferCandidate> candidates, long balance, long target, long bankCoins)
 	{
 		long shortfall = Math.max(0, target - balance);
 		long needed = shortfall;
+		long overshoot = overshootAllowed(target);
 		List<CofferPlan.Step> steps = new ArrayList<>();
 		for (CofferCandidate c : candidates)
 		{
@@ -68,9 +97,12 @@ public final class CofferPlanner
 			{
 				break;
 			}
-			// Round up so the target is actually reached.
-			long units = Math.min(c.getQuantity(), (needed + c.getCofferUnit() - 1) / c.getCofferUnit());
-			steps.add(new CofferPlan.Step(c, (int) units));
+			int units = unitsFor(needed, overshoot, c.getCofferUnit(), c.getQuantity());
+			if (units == 0)
+			{
+				continue;
+			}
+			steps.add(new CofferPlan.Step(c, units));
 			needed -= units * c.getCofferUnit();
 		}
 		long coins = Math.min(Math.max(0, needed), bankCoins);

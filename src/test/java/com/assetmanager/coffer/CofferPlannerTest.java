@@ -46,11 +46,12 @@ public class CofferPlannerTest
 	@Test
 	public void planRoundsUpAndFallsBackToCoins()
 	{
-		add(1, "Item", 100_000, 90_000, 0, 3); // 105k each, 315k total
+		add(1, "Item", 100_000, 90_000, 0, 3); // 105k each, 315k total; sells for 88.2k
 		List<CofferCandidate> c = CofferPlanner.findCandidates(bank, qty, true, 200, 0);
 
-		CofferPlan small = CofferPlanner.plan(c, 50_000, 200_000, 0);
-		assertEquals(150_000, small.getShortfall());
+		// 95k still needed after one: a second only takes the coffer 10k (5%) past the target
+		CofferPlan small = CofferPlanner.plan(c, 0, 200_000, 0);
+		assertEquals(200_000, small.getShortfall());
 		assertEquals(2, small.getSteps().get(0).getQuantity());
 
 		CofferPlan big = CofferPlanner.plan(c, 0, 1_000_000, 500_000);
@@ -59,5 +60,36 @@ public class CofferPlannerTest
 		assertEquals(185_000, big.getRemainingShortfall());
 
 		assertTrue(CofferPlanner.plan(c, 2_000_000, 1_000_000, 0).getSteps().isEmpty());
+	}
+
+	@Test
+	public void doesNotOvershootWithAnItemWorthMoreThanTheGap()
+	{
+		add(1, "Item", 100_000, 90_000, 0, 3); // 105k each
+		List<CofferCandidate> c = CofferPlanner.findCandidates(bank, qty, true, 200, 0);
+
+		// 45k left after one: a second would take the coffer 60k past the 200k target, over the 10k (5%) allowed
+		CofferPlan p = CofferPlanner.plan(c, 50_000, 200_000, 100_000);
+		assertEquals(1, p.getSteps().get(0).getQuantity());
+		assertEquals(45_000, p.getCoinsToDeposit());
+		assertEquals(0, p.getRemainingShortfall());
+	}
+
+	@Test
+	public void skipsAHugeItemForASmallShortfall()
+	{
+		add(1, "Nihil horn", 300_000_000, 300_000_000, 0, 1);
+		add(2, "Small", 100_000, 90_000, 0, 5);
+		List<CofferCandidate> c = CofferPlanner.findCandidates(bank, qty, true, 200, 0);
+
+		CofferPlan p = CofferPlanner.plan(c, 4_710_000, 5_000_000, 0);
+		assertEquals(1, p.getSteps().size());
+		assertEquals("Small", p.getSteps().get(0).getCandidate().getValues().getName());
+		// 80k left after two: a third goes 25k past the 5m target, within the 250k (5%) allowed
+		assertEquals(3, p.getSteps().get(0).getQuantity());
+		assertEquals(0, p.getRemainingShortfall());
+
+		assertTrue(CofferPlanner.plan(c, 4_710_000, 5_000_000, 1_000_000).getSteps().stream()
+			.noneMatch(s -> s.getCandidate().getValues().getName().equals("Nihil horn")));
 	}
 }

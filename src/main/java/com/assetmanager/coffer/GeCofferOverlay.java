@@ -49,6 +49,9 @@ public class GeCofferOverlay extends Overlay
 	/** How far the coffer is below its target; 0 when full or the account can't use it. */
 	@Setter
 	private volatile long shortfall;
+	/** The coffer target, which caps how far past it a suggestion may go. */
+	@Setter
+	private volatile long target;
 	@Setter
 	private volatile boolean cofferKnown;
 
@@ -83,7 +86,7 @@ public class GeCofferOverlay extends Overlay
 		List<Long> amounts = new ArrayList<>();
 		coinAmounts(setup, amounts);
 		long price = offerPrice(amounts, quantity);
-		return price <= 0 ? null : GeCofferHint.of(itemValuator.get(itemId), price, quantity, shortfall);
+		return price <= 0 ? null : GeCofferHint.of(itemValuator.get(itemId), price, quantity, shortfall, target);
 	}
 
 	/**

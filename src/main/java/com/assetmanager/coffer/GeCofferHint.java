@@ -8,7 +8,7 @@ import lombok.Value;
 public class GeCofferHint
 {
 	String name;
-	/** How many to sacrifice: the offer's quantity, or fewer if that's enough to fill the coffer. */
+	/** How many to sacrifice: the offer's quantity, or fewer if that's enough to fill the coffer (see {@link CofferPlanner#unitsFor}). */
 	int units;
 	int quantity;
 	/** Coins the coffer gets for those units. */
@@ -21,8 +21,9 @@ public class GeCofferHint
 	 * @param price     the offer's price per item
 	 * @param shortfall how far the coffer is below its target; nothing is suggested once it's full, as coins from
 	 *                  the sale are worth more than coins locked in the coffer
+	 * @param target    the coffer target; no more is suggested than takes the coffer 5% past it
 	 */
-	public static GeCofferHint of(ItemValues v, long price, int quantity, long shortfall)
+	public static GeCofferHint of(ItemValues v, long price, int quantity, long shortfall, long target)
 	{
 		long cofferUnit = v.getCofferValue();
 		long saleUnit = ItemValues.afterTax(price);
@@ -30,7 +31,11 @@ public class GeCofferHint
 		{
 			return null;
 		}
-		int units = (int) Math.min(quantity, (shortfall + cofferUnit - 1) / cofferUnit);
+		int units = CofferPlanner.unitsFor(shortfall, CofferPlanner.overshootAllowed(target), cofferUnit, quantity);
+		if (units == 0)
+		{
+			return null;
+		}
 		return new GeCofferHint(v.getName(), units, quantity, units * cofferUnit, units * saleUnit, shortfall);
 	}
 
