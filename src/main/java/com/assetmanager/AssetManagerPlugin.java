@@ -74,6 +74,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -120,6 +121,7 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.events.WorldsFetch;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.game.chatbox.ChatboxPanelManager;
@@ -233,6 +235,10 @@ public class AssetManagerPlugin extends Plugin
 	private GeGuideOverlay geGuideOverlay;
 	@Inject
 	private WorldService worldService;
+	@Inject
+	private ScheduledExecutorService executor;
+	/** The world list, fetched off the client thread since it can block while loading; null until it loads. */
+	private volatile WorldResult worldList;
 	@Inject
 	private LivePrices livePrices;
 	@Inject
@@ -394,6 +400,8 @@ public class AssetManagerPlugin extends Plugin
 		{
 			livePrices.start();
 		}
+		// Blocks until RuneLite's world list has loaded, so not on the client thread; WorldsFetch keeps it current
+		executor.execute(() -> setWorldList(worldService.getWorlds()));
 
 		clientThread.invokeLater(() ->
 		{
@@ -1463,14 +1471,34 @@ public class AssetManagerPlugin extends Plugin
 		};
 	}
 
+	@Subscribe
+	public void onWorldsFetch(WorldsFetch event)
+	{
+		setWorldList(event.getWorldResult());
+	}
+
+	/** Takes a newly fetched world list, ignoring a failed fetch, and recalculates the hops it affects. */
+	private void setWorldList(WorldResult result)
+	{
+		if (result == null || result.getWorlds() == null)
+		{
+			return;
+		}
+		worldList = result;
+		clientThread.invokeLater(() ->
+		{
+			dirty = true;
+		});
+	}
+
 	/**
 	 * Worlds the player can shop on, members or free: none with special rules (PvP, Deadman, seasonal...), and only
 	 * skill total worlds they meet the total for. 0 if the world list hasn't loaded.
 	 */
 	private int usableWorlds(boolean members)
 	{
-		WorldResult result = worldService.getWorlds();
-		if (result == null || result.getWorlds() == null)
+		WorldResult result = worldList;
+		if (result == null)
 		{
 			return 0;
 		}
