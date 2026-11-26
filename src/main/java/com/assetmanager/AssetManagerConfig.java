@@ -552,26 +552,15 @@ public interface AssetManagerConfig extends Config
 	@ConfigItem(
 		keyName = "gePrice",
 		name = "GE sell price",
-		description = "With live GE prices on, what to value items at when selling on the GE."
-			+ " List at market price: what buyers have been paying, which you'll usually get by listing and waiting a little."
-			+ " Sell instantly: what sellers have been accepting.",
+		description = "With live GE prices on, what to value items at when selling on the GE, by how soon you'd sell."
+			+ " Now: what sellers have been accepting. Soon: the midpoint."
+			+ " Later: what buyers have been paying, which you'll usually get by listing and waiting a little.",
 		section = priceSection,
 		position = 1
 	)
 	default GePrice gePrice()
 	{
 		return GePrice.MARKET;
-	}
-
-	@ConfigItem(
-		keyName = "flipPatience",
-		name = "GE flip patience",
-		description = "How long you'll wait for GE offers when flipping; set on the side panel's Flipping tab",
-		hidden = true
-	)
-	default Patience flipPatience()
-	{
-		return Patience.HOUR;
 	}
 
 	@ConfigItem(
@@ -630,23 +619,24 @@ public interface AssetManagerConfig extends Config
 	String offerSection = "offers";
 
 	@ConfigItem(
-		keyName = "geOfferPatience",
-		name = "Offer patience",
-		description = "How long you'll wait for your GE offers to fill. The longer, the lower you buy and the higher you sell."
-			+ " Instantly: meet the other side. Within an hour: the midpoint. A few hours or overnight: 1 gp over what sellers"
-			+ " accept when buying, 1 gp under what buyers pay when selling.",
+		keyName = "gePatience",
+		name = "GE patience",
+		description = "How soon you want GE offers to go through, for flips and your own offers; also on the side panel's"
+			+ " Flipping tab. The fill-in hotkey and the price box's line use its price. The longer you wait, the lower you"
+			+ " buy and the higher you sell. Now (15 min): meet the other side. Soon (an hour): the midpoint. Later"
+			+ " (4 hours): 1 gp over what sellers accept when buying, 1 gp under what buyers pay when selling.",
 		section = offerSection,
 		position = 0
 	)
-	default Patience geOfferPatience()
+	default Patience gePatience()
 	{
-		return Patience.HOUR;
+		return Patience.SOON;
 	}
 
 	@ConfigItem(
 		keyName = "geOfferBuyPrice",
 		name = "Suggest buy prices",
-		description = "In a buy offer's price box, show a line to click to fill in a price for your offer patience",
+		description = "In a buy offer's price box, show Now, Soon and Later prices beside Confirm, and a line in the price box to fill one in",
 		section = offerSection,
 		position = 1
 	)
@@ -658,7 +648,7 @@ public interface AssetManagerConfig extends Config
 	@ConfigItem(
 		keyName = "geOfferSellPrice",
 		name = "Suggest sell prices",
-		description = "In a sell offer's price box, show a line to click to fill in a price for your offer patience",
+		description = "In a sell offer's price box, show Now, Soon and Later prices beside Confirm, and a line in the price box to fill one in",
 		section = offerSection,
 		position = 2
 	)
@@ -672,7 +662,7 @@ public interface AssetManagerConfig extends Config
 		name = "Suggest quantities",
 		description = "In an offer's quantity box, show a line to click to fill in a quantity. Selling: what's in your"
 			+ " inventory, less any you keep. Buying: what your coins pay for, up to the buy limit and what usually trades"
-			+ " in your offer patience.",
+			+ " in your GE patience.",
 		section = offerSection,
 		position = 3
 	)
@@ -697,7 +687,7 @@ public interface AssetManagerConfig extends Config
 	@ConfigItem(
 		keyName = "geOfferWaitWarning",
 		name = "Warn about slow offers",
-		description = "Say so on the price line when your offer's quantity is more than usually trades in your offer patience,"
+		description = "Say so on the price line when your offer's quantity is more than usually trades in your GE patience,"
 			+ " or more than the item's buy limit",
 		section = offerSection,
 		position = 5

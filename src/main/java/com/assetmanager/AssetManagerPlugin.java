@@ -293,6 +293,32 @@ public class AssetManagerPlugin extends Plugin
 		return configManager.getConfig(AssetManagerConfig.class);
 	}
 
+	/**
+	 * Flips and the player's own offers used to have a patience each, with four choices; now they share one with three.
+	 * The Flipping tab's carries over, else the GE offers setting's.
+	 */
+	private void migratePatience()
+	{
+		String flip = configManager.getConfiguration(AssetManagerConfig.GROUP, "flipPatience");
+		String offer = configManager.getConfiguration(AssetManagerConfig.GROUP, "geOfferPatience");
+		Patience old = Patience.fromOld(flip);
+		if (old == null)
+		{
+			old = Patience.fromOld(offer);
+		}
+		String current = configManager.getConfiguration(AssetManagerConfig.GROUP, "gePatience");
+		if (Patience.fromOld(current) != null)
+		{
+			configManager.setConfiguration(AssetManagerConfig.GROUP, "gePatience", Patience.fromOld(current));
+		}
+		else if (old != null && current == null)
+		{
+			configManager.setConfiguration(AssetManagerConfig.GROUP, "gePatience", old);
+		}
+		configManager.unsetConfiguration(AssetManagerConfig.GROUP, "flipPatience");
+		configManager.unsetConfiguration(AssetManagerConfig.GROUP, "geOfferPatience");
+	}
+
 	@Override
 	protected void startUp()
 	{
@@ -308,6 +334,7 @@ public class AssetManagerPlugin extends Plugin
 			configManager.setConfiguration(AssetManagerConfig.GROUP, "infoBox", InfoBoxMode.NEVER);
 		}
 		configManager.unsetConfiguration(AssetManagerConfig.GROUP, "showInfoBox");
+		migratePatience();
 		shopCatalog = ShopCatalog.load(gson);
 		planner = Executors.newSingleThreadExecutor(r ->
 		{
@@ -320,8 +347,8 @@ public class AssetManagerPlugin extends Plugin
 			destination -> clientThread.invokeLater(() -> showInBank(destination)),
 			destination -> clientThread.invokeLater(() -> findShop(destination.getName(), destination.getShop())),
 			shop -> clientThread.invokeLater(() -> findShop(shop.getName(), shop)),
-			config.flipPatience(),
-			patience -> configManager.setConfiguration(AssetManagerConfig.GROUP, "flipPatience", patience),
+			config.gePatience(),
+			patience -> configManager.setConfiguration(AssetManagerConfig.GROUP, "gePatience", patience),
 			dest -> configManager.setConfiguration(AssetManagerConfig.GROUP, "flipDest", dest),
 			config.flipSort(),
 			sort -> configManager.setConfiguration(AssetManagerConfig.GROUP, "flipSort", sort),
@@ -508,6 +535,11 @@ public class AssetManagerPlugin extends Plugin
 		if ("gePrice".equals(event.getKey()))
 		{
 			clientThread.invokeLater(itemValuator::clearCache);
+		}
+		if ("gePatience".equals(event.getKey()))
+		{
+			Patience patience = config.gePatience();
+			SwingUtilities.invokeLater(() -> panel.setPatience(patience));
 		}
 		infoBox.setWarnDeaths(config.warnDeaths());
 		updateInfoBox();
@@ -1218,7 +1250,7 @@ public class AssetManagerPlugin extends Plugin
 			unlocksStale = false;
 			unlocks = unlockReader.read();
 		}
-		Patience patience = config.flipPatience();
+		Patience patience = config.gePatience();
 		int natureRuneCost = natureRuneCost(mode);
 		Map<Integer, ItemValues> values = new HashMap<>();
 		Map<Integer, Long> volumes = new HashMap<>();

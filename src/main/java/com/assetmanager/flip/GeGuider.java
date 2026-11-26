@@ -67,6 +67,20 @@ public class GeGuider implements KeyListener
 	/** The chatbox's own input colour, and brighter when hovered. */
 	private static final int FILL_COLOR = 0x0000FF;
 	private static final int FILL_HOVER = 0x4F4FFF;
+	/** The GE's own orange text, and white when a button's hovered. */
+	private static final int GE_TEXT = 0xFF981F;
+	private static final int GE_HOVER = 0xFFFFFF;
+	/**
+	 * The prices beside Confirm: the narrowest and widest they go, their line height, their gap from Confirm, and
+	 * from the window's edge.
+	 */
+	private static final int SETUP_MIN_WIDTH = 80;
+	private static final int SETUP_MAX_WIDTH = 170;
+	private static final int SETUP_LINE = 14;
+	private static final int SETUP_GAP = 8;
+	private static final int SETUP_MARGIN = 10;
+	/** A price choice's warning: the chatbox's dark red. */
+	private static final int NOTE_COLOR = 0x800000;
 
 	/** What the chatbox is asking for, when it's something the guide can fill in. */
 	public enum Ask
@@ -78,7 +92,8 @@ public class GeGuider implements KeyListener
 
 	/**
 	 * What can be filled in now: {@code value} for a price or quantity, or {@code item} to find in the search. A flip's
-	 * fill has its {@code item}; a price suggested for any other offer has none, and may have a {@code note}.
+	 * fill has its {@code item}; a price suggested for any other offer has none, and has its {@code offer}'s choices
+	 * ({@code value} is the one for the player's GE patience, which the hotkey fills in).
 	 */
 	@Value
 	public static class Fill
@@ -86,20 +101,20 @@ public class GeGuider implements KeyListener
 		Ask ask;
 		GeGuide.Item item;
 		long value;
-		/** A warning to show with it, e.g. that the offer will be slow; null if none. */
-		String note;
+		/** The prices to choose from, for a price suggested for any other offer; null otherwise. */
+		OfferPrice offer;
 
 		Fill(Ask ask, GeGuide.Item item, long value)
 		{
 			this(ask, item, value, null);
 		}
 
-		Fill(Ask ask, GeGuide.Item item, long value, String note)
+		Fill(Ask ask, GeGuide.Item item, long value, OfferPrice offer)
 		{
 			this.ask = ask;
 			this.item = item;
 			this.value = value;
-			this.note = note;
+			this.offer = offer;
 		}
 
 		/** Whether it's for the flip being bought, rather than a suggested price for any offer. */
@@ -125,8 +140,15 @@ public class GeGuider implements KeyListener
 	@Setter
 	private Runnable onChange = () -> {};
 	private int loginTick = -1;
-	/** The chatbox line to click to fill in a price or quantity; null when not shown. */
-	private Widget fillLine;
+	/**
+	 * What's added to the chatbox to fill in a price or quantity: a line to click, and for a suggested price a line
+	 * under the input for its note. Empty when not shown.
+	 */
+	private final List<Widget> fillWidgets = new ArrayList<>();
+	/** Beside the offer's Confirm button: a label and a price for each of Now, Soon and Later. Empty when not shown. */
+	private final List<Widget> setupWidgets = new ArrayList<>();
+	/** The price choice under the mouse; -1 if none. */
+	private int hoverOption = -1;
 	/** The chatbox's last question, logged when it changes. */
 	private String lastAsk;
 	/** The GE's "last searched" item has been set to the guide's. */
@@ -252,6 +274,7 @@ public class GeGuider implements KeyListener
 	{
 		Fill f = fill();
 		updateFillLine(f);
+		updateSetupPrices(f);
 		hotkeyFill = f == null || f.getAsk() == Ask.SEARCH ? null : f;
 		GeGuide g = guide;
 		GeGuide.Item next = g == null ? null : g.next();
@@ -288,6 +311,8 @@ public class GeGuider implements KeyListener
 	/** Puts back anything changed in the client, when the plugin stops. Client thread. */
 	public void shutDown()
 	{
+		clearFill();
+		clearSetupPrices();
 		if (lastSearchedSet)
 		{
 			lastSearchedSet = false;
@@ -394,7 +419,7 @@ public class GeGuider implements KeyListener
 		if (price)
 		{
 			OfferPrice o = offerPrice();
-			return o == null ? null : new Fill(Ask.PRICE, null, o.getPrice(), o.getNote());
+			return o == null ? null : new Fill(Ask.PRICE, null, o.getPrice(), o);
 		}
 		if (ask.contains("how many") || ask.contains("quantity"))
 		{
@@ -407,7 +432,7 @@ public class GeGuider implements KeyListener
 	/**
 	 * The quantity to suggest for the offer being set up, when it isn't for the flip being bought; 0 if none. Selling:
 	 * as many as are in the inventory (noted or not), less any being kept. Buying: no more than the buy limit, what
-	 * usually trades on the GE in the player's offer patience, or what the coins in the inventory pay for at the
+	 * usually trades on the GE in the player's GE patience, or what the coins in the inventory pay for at the
 	 * suggested price.
 	 */
 	int offerQuantity()
@@ -431,7 +456,7 @@ public class GeGuider implements KeyListener
 			KeepGuard.GeSale sale = keepGuard.geSale();
 			return (int) Math.min(held, sale == null ? Integer.MAX_VALUE : sale.getCanSell());
 		}
-		Patience patience = config.geOfferPatience();
+		Patience patience = config.gePatience();
 		int price = livePrices.offerPrice(itemId, true, patience);
 		LivePrices.Info info = livePrices.info(itemId);
 		return buyQuantity(inv == null ? 0 : inv.count(ItemID.COINS), price, info == null ? 0 : info.getLimit(),
@@ -463,20 +488,43 @@ public class GeGuider implements KeyListener
 		return (int) Math.min(qty, Integer.MAX_VALUE);
 	}
 
-	/** A price suggested for an offer that isn't for the flip being bought. */
+	/** One price to choose from: Now, Soon or Later. */
+	@Value
+	public static class PriceOption
+	{
+		String label;
+		Patience patience;
+		long price;
+		/** A warning, e.g. that the offer will be slow at this price; null if none. */
+		String note;
+	}
+
+	/** The prices suggested for an offer that isn't for the flip being bought: Now, Soon and Later. */
 	@Value
 	public static class OfferPrice
 	{
 		boolean buy;
-		long price;
-		/** A warning, e.g. that the offer will be slow; null if none. */
-		String note;
+		List<PriceOption> options;
+		/** The option for the player's GE patience. */
+		int chosen;
+
+		/** The price for the player's GE patience. */
+		public long getPrice()
+		{
+			return options.get(chosen).getPrice();
+		}
+
+		/** Whether {@code price} is one of the options. */
+		public boolean matches(long price)
+		{
+			return options.stream().anyMatch(o -> o.getPrice() == price);
+		}
 	}
 
 	/**
-	 * The price to suggest for the buy or sell offer being set up, from live prices and the player's offer patience;
-	 * null if the offer is for the flip being bought (it has its own price), that side is turned off, or there's no
-	 * price to rely on.
+	 * The prices to suggest for the buy or sell offer being set up, from live prices: Now, Soon and Later, with
+	 * the player's GE patience picking the one the hotkey fills in. Null if the offer is for the flip being bought
+	 * (it has its own price), that side is turned off, or there's no price to rely on.
 	 */
 	public OfferPrice offerPrice()
 	{
@@ -496,20 +544,27 @@ public class GeGuider implements KeyListener
 			return null;
 		}
 		int itemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
-		Patience patience = config.geOfferPatience();
-		int price = itemId <= 0 ? 0 : livePrices.offerPrice(itemId, buy, patience);
-		if (price <= 0)
+		if (itemId <= 0)
 		{
 			return null;
 		}
-		String note = null;
-		if (config.geOfferWaitWarning())
+		Patience patience = config.gePatience();
+		LivePrices.Info info = livePrices.info(itemId);
+		int quantity = client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY);
+		long perHour = livePrices.tradesPerHour(itemId);
+		List<PriceOption> options = new ArrayList<>();
+		for (Patience p : Patience.values())
 		{
-			LivePrices.Info info = livePrices.info(itemId);
-			note = slowNote(buy, client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY), livePrices.tradesPerHour(itemId),
-				info == null ? 0 : info.getLimit(), patience);
+			int price = livePrices.offerPrice(itemId, buy, p);
+			if (price <= 0)
+			{
+				return null;
+			}
+			String note = config.geOfferWaitWarning()
+				? slowNote(buy, quantity, perHour, info == null ? 0 : info.getLimit(), p) : null;
+			options.add(new PriceOption(p.getDisplayName(), p, price, note));
 		}
-		return new OfferPrice(buy, price, note);
+		return new OfferPrice(buy, options, patience.ordinal());
 	}
 
 	/**
@@ -568,7 +623,7 @@ public class GeGuider implements KeyListener
 		{
 			e.consume();
 			swallowTyped = true;
-			clientThread.invoke(this::applyFill);
+			clientThread.invoke(() -> applyFill(-1));
 		}
 	}
 
@@ -577,15 +632,20 @@ public class GeGuider implements KeyListener
 	{
 	}
 
-	/** Fills in the price or quantity box with the flip's, or the suggested one. Client thread. */
-	private void applyFill()
+	/**
+	 * Fills in the price or quantity box with the flip's, or the suggested one: price choice {@code option}, or with
+	 * -1 the one for the player's patience. Client thread.
+	 */
+	private void applyFill(int option)
 	{
 		Fill f = fill();
 		if (f == null || f.getAsk() == Ask.SEARCH)
 		{
 			return;
 		}
-		String value = String.valueOf(f.getValue());
+		long amount = option >= 0 && f.getOffer() != null && option < f.getOffer().getOptions().size()
+			? f.getOffer().getOptions().get(option).getPrice() : f.getValue();
+		String value = String.valueOf(amount);
 		Widget input = client.getWidget(InterfaceID.Chatbox.MES_TEXT2);
 		if (input != null)
 		{
@@ -595,8 +655,9 @@ public class GeGuider implements KeyListener
 	}
 
 	/**
-	 * While the price or quantity box is open for one of the flip's items, a line above its question to click to fill
-	 * it in. Kept up to date each frame; the game clears it with the box.
+	 * While the price or quantity box is open, a line above its question to click to fill it in. For a price suggested
+	 * for any other offer it's the player's patience's; any warning, for the price under the mouse beside Confirm or
+	 * else that one, goes below the input. Kept up to date each frame; the game clears them with the box.
 	 */
 	private void updateFillLine(Fill f)
 	{
@@ -606,46 +667,198 @@ public class GeGuider implements KeyListener
 		Widget title = client.getWidget(InterfaceID.Chatbox.MES_TEXT);
 		if (!show || layer == null || title == null)
 		{
-			if (fillLine != null)
-			{
-				fillLine.setHidden(true);
-				fillLine = null;
-			}
+			clearFill();
 			return;
 		}
-		String text = fillText(f);
-		if (fillLine == null || !isChild(layer, fillLine))
+		OfferPrice offer = f.getOffer();
+		List<String> texts = new ArrayList<>();
+		texts.add(fillText(f));
+		if (offer != null)
 		{
-			Widget w = layer.createChild(-1, WidgetType.TEXT);
-			w.setFontId(FontID.PLAIN_12);
-			w.setTextColor(FILL_COLOR);
-			w.setTextShadowed(false);
-			w.setXTextAlignment(WidgetTextAlignment.CENTER);
-			w.setYTextAlignment(WidgetTextAlignment.CENTER);
-			w.setOriginalX(0);
-			w.setOriginalY(Math.max(2, title.getRelativeY() - 20));
-			w.setOriginalWidth(layer.getWidth());
-			w.setOriginalHeight(16);
-			w.setAction(0, "Fill in");
-			w.setHasListener(true);
-			w.setOnOpListener((JavaScriptCallback) ev -> applyFill());
-			w.setOnMouseOverListener((JavaScriptCallback) ev -> w.setTextColor(FILL_HOVER));
-			w.setOnMouseLeaveListener((JavaScriptCallback) ev -> w.setTextColor(FILL_COLOR));
-			w.setText(text);
-			w.revalidate();
-			fillLine = w;
+			texts.add(noteText(offer));
 		}
-		else if (!text.equals(fillLine.getText()))
+		boolean current = fillWidgets.size() == texts.size() && fillWidgets.stream().allMatch(w -> isChild(layer, w));
+		if (!current)
 		{
-			fillLine.setText(text);
+			clearFill();
+			int y = Math.max(2, title.getRelativeY() - 20);
+			fillWidgets.add(fillWidget(layer, 0, y, layer.getWidth()));
+			if (offer != null)
+			{
+				Widget input = client.getWidget(InterfaceID.Chatbox.MES_TEXT2);
+				int noteY = input != null ? input.getRelativeY() + input.getHeight() + 2 : title.getRelativeY() + 40;
+				Widget note = text(layer, 0, noteY, layer.getWidth(), 16, WidgetTextAlignment.CENTER);
+				note.setTextColor(NOTE_COLOR);
+				fillWidgets.add(note);
+			}
+		}
+		for (int i = 0; i < texts.size(); i++)
+		{
+			Widget w = fillWidgets.get(i);
+			if (!texts.get(i).equals(w.getText()))
+			{
+				w.setText(texts.get(i));
+			}
 		}
 	}
 
-	/** "Click here to enter 3,500 gp", with any note: "(slow: ~40 trade in an hour)". */
-	private String fillText(Fill f)
+	/** The line to click to fill in the box with the suggested amount. */
+	private Widget fillWidget(Widget layer, int x, int y, int width)
 	{
-		String amount = QuantityFormatter.formatNumber(f.getValue()) + (f.getAsk() == Ask.PRICE ? " gp" : "");
-		return "Click here to enter " + amount + (f.getNote() == null ? "" : " (" + f.getNote() + ")");
+		Widget w = text(layer, x, y, width, 16, WidgetTextAlignment.CENTER);
+		w.setTextColor(FILL_COLOR);
+		w.setAction(0, "Fill in");
+		w.setHasListener(true);
+		w.setOnOpListener((JavaScriptCallback) ev -> applyFill(-1));
+		w.setOnMouseOverListener((JavaScriptCallback) ev -> w.setTextColor(FILL_HOVER));
+		w.setOnMouseLeaveListener((JavaScriptCallback) ev -> w.setTextColor(FILL_COLOR));
+		return w;
+	}
+
+	private static Widget text(Widget layer, int x, int y, int width, int height, int align)
+	{
+		Widget w = layer.createChild(-1, WidgetType.TEXT);
+		w.setFontId(FontID.PLAIN_12);
+		w.setTextShadowed(false);
+		w.setXTextAlignment(align);
+		w.setYTextAlignment(WidgetTextAlignment.CENTER);
+		w.setOriginalX(x);
+		w.setOriginalY(y);
+		w.setOriginalWidth(width);
+		w.setOriginalHeight(height);
+		w.setText("");
+		w.revalidate();
+		return w;
+	}
+
+	private void clearFill()
+	{
+		for (Widget w : fillWidgets)
+		{
+			w.setHidden(true);
+		}
+		fillWidgets.clear();
+	}
+
+	/**
+	 * While an offer with suggested prices is being set up, Now, Soon and Later beside its Confirm button in the
+	 * GE's own orange text: labels on the left, prices on the right. While the price box is open, clicking one fills
+	 * it in. Kept up to date each frame; the game clears them with the offer screen.
+	 */
+	private void updateSetupPrices(Fill f)
+	{
+		OfferPrice offer = offerPrice();
+		Widget confirm = client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM);
+		Widget layer = confirm == null ? null : confirm.getParent();
+		if (offer == null || confirm.isHidden() || layer == null || layer.getType() != WidgetType.LAYER)
+		{
+			clearSetupPrices();
+			return;
+		}
+		List<PriceOption> options = offer.getOptions();
+		boolean current = setupWidgets.size() == options.size() * 2
+			&& setupWidgets.stream().allMatch(w -> isChild(layer, w));
+		if (!current)
+		{
+			clearSetupPrices();
+			// Right of Confirm and centred on it, as wide as there's room for so long prices clear the labels
+			int x = confirm.getRelativeX() + confirm.getWidth() + SETUP_GAP;
+			int width = Math.min(SETUP_MAX_WIDTH, layer.getWidth() - x - SETUP_MARGIN);
+			if (width < SETUP_MIN_WIDTH)
+			{
+				return;
+			}
+			int y = confirm.getRelativeY() + (confirm.getHeight() - options.size() * SETUP_LINE) / 2;
+			for (int i = 0; i < options.size(); i++)
+			{
+				Widget label = text(layer, x, y + i * SETUP_LINE, width, SETUP_LINE, WidgetTextAlignment.LEFT);
+				Widget price = text(layer, x, y + i * SETUP_LINE, width, SETUP_LINE, WidgetTextAlignment.RIGHT);
+				for (Widget w : new Widget[]{label, price})
+				{
+					w.setTextColor(GE_TEXT);
+					w.setTextShadowed(true);
+				}
+				int option = i;
+				label.setHasListener(true);
+				label.setOnOpListener((JavaScriptCallback) ev -> applyFill(option));
+				label.setOnMouseOverListener((JavaScriptCallback) ev ->
+				{
+					hoverOption = option;
+					if (label.getActions() != null && label.getActions().length > 0 && label.getActions()[0] != null)
+					{
+						label.setTextColor(GE_HOVER);
+						price.setTextColor(GE_HOVER);
+					}
+				});
+				label.setOnMouseLeaveListener((JavaScriptCallback) ev ->
+				{
+					label.setTextColor(GE_TEXT);
+					price.setTextColor(GE_TEXT);
+					if (hoverOption == option)
+					{
+						hoverOption = -1;
+					}
+				});
+				setupWidgets.add(label);
+				setupWidgets.add(price);
+			}
+		}
+		// Clickable only while the price box is open to fill in
+		boolean fillable = f != null && f.getOffer() != null;
+		for (int i = 0; i < options.size(); i++)
+		{
+			Widget label = setupWidgets.get(i * 2);
+			Widget price = setupWidgets.get(i * 2 + 1);
+			setText(label, options.get(i).getLabel() + ":");
+			setText(price, QuantityFormatter.formatNumber(options.get(i).getPrice()));
+			boolean hasAction = label.getActions() != null && label.getActions().length > 0 && label.getActions()[0] != null;
+			if (fillable != hasAction)
+			{
+				if (fillable)
+				{
+					label.setAction(0, "Fill in");
+					label.setName("<col=ff9040>" + options.get(i).getLabel() + "</col>");
+				}
+				else
+				{
+					label.clearActions();
+					label.setTextColor(GE_TEXT);
+					price.setTextColor(GE_TEXT);
+				}
+			}
+		}
+	}
+
+	private static void setText(Widget w, String text)
+	{
+		if (!text.equals(w.getText()))
+		{
+			w.setText(text);
+		}
+	}
+
+	private void clearSetupPrices()
+	{
+		for (Widget w : setupWidgets)
+		{
+			w.setHidden(true);
+		}
+		setupWidgets.clear();
+		hoverOption = -1;
+	}
+
+	/** The warning for the price under the mouse beside Confirm, or the player's patience's; empty if none. */
+	private String noteText(OfferPrice offer)
+	{
+		List<PriceOption> options = offer.getOptions();
+		PriceOption o = options.get(hoverOption >= 0 && hoverOption < options.size() ? hoverOption : offer.getChosen());
+		return o.getNote() == null ? "" : o.getLabel() + ": " + o.getNote();
+	}
+
+	/** "Click here to enter 3,500 gp". */
+	private static String fillText(Fill f)
+	{
+		return "Click here to enter " + QuantityFormatter.formatNumber(f.getValue()) + (f.getAsk() == Ask.PRICE ? " gp" : "");
 	}
 
 	private static boolean isChild(Widget parent, Widget child)
@@ -667,7 +880,7 @@ public class GeGuider implements KeyListener
 	/** Whether the chatbox shows its own line to click, so the overlay needn't say it. */
 	public boolean isFillLineShown()
 	{
-		return fillLine != null;
+		return !fillWidgets.isEmpty();
 	}
 
 	/** One item's progress, for the side panel. */

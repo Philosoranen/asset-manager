@@ -148,6 +148,9 @@ public class AssetManagerPanel extends PluginPanel
 	private boolean fillingDests;
 	/** How long the player will wait for GE offers. */
 	private final JPanel patienceRow = new JPanel(new BorderLayout(4, 0));
+	private final JComboBox<Patience> wait = new JComboBox<>(Patience.values());
+	/** The patience box is being set to match the settings, so it isn't saved back. */
+	private boolean settingPatience;
 	/** How flips are ordered. */
 	private final JPanel sortRow = new JPanel(new BorderLayout(4, 0));
 	/** Changes a setting: (config key, value). */
@@ -243,12 +246,18 @@ public class AssetManagerPanel extends PluginPanel
 		patienceRow.setOpaque(false);
 		patienceRow.setBorder(new EmptyBorder(0, 0, 2, 0));
 		JLabel waitLabel = controlLabel("GE offers:");
-		JComboBox<Patience> wait = new JComboBox<>(Patience.values());
 		wait.setSelectedItem(patience);
 		wait.setFont(FontManager.getRunescapeSmallFont());
 		wait.setFocusable(false);
-		wait.setToolTipText("How long you'll wait for GE offers to fill. Waiting gets better prices and lets more trade.");
-		wait.addActionListener(e -> onPatience.accept((Patience) wait.getSelectedItem()));
+		wait.setToolTipText("How soon you want GE offers to go through, for flips and your own offers."
+			+ " Waiting gets better prices and lets more trade.");
+		wait.addActionListener(e ->
+		{
+			if (!settingPatience)
+			{
+				onPatience.accept((Patience) wait.getSelectedItem());
+			}
+		});
 		patienceRow.add(waitLabel, BorderLayout.WEST);
 		patienceRow.add(wait, BorderLayout.CENTER);
 		patienceRow.setVisible(false);
@@ -1573,6 +1582,17 @@ public class AssetManagerPanel extends PluginPanel
 		public int getIconHeight()
 		{
 			return SIZE;
+		}
+	}
+
+	/** Shows the GE patience when it's changed in the settings. Swing thread. */
+	public void setPatience(Patience patience)
+	{
+		if (wait.getSelectedItem() != patience)
+		{
+			settingPatience = true;
+			wait.setSelectedItem(patience);
+			settingPatience = false;
 		}
 	}
 }

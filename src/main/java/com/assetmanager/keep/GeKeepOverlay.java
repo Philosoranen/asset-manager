@@ -1,5 +1,6 @@
 package com.assetmanager.keep;
 
+import com.assetmanager.ui.ButtonHighlight;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -76,11 +77,7 @@ public class GeKeepOverlay extends Overlay
 		Widget dots = sale.getCanSell() > 0 ? findAction(client.getWidget(InterfaceID.GeOffers.SETUP), ENTER_QUANTITY) : null;
 		if (dots != null)
 		{
-			Rectangle b = dots.getBounds();
-			g.setColor(WARN);
-			g.setStroke(new BasicStroke(2));
-			g.drawRect(b.x - 1, b.y - 1, b.width + 2, b.height + 2);
-			label(g, "Enter " + QuantityFormatter.formatNumber(sale.getCanSell()), b.x + b.width / 2, b.y - 4, WARN);
+			ButtonHighlight.draw(g, dots, WARN);
 		}
 		return null;
 	}

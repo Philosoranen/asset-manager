@@ -8,11 +8,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum GePrice
 {
-	/** The price buyers have been paying: what you'll usually get by listing and waiting a little. */
-	MARKET("List at market price", "live market price"),
-	MIDPOINT("Midpoint", "live midpoint price"),
 	/** The price sellers have been accepting: what you'll get by selling right away. */
-	INSTANT("Sell instantly", "live instant-sell price");
+	INSTANT("Now", "live instant-sell price"),
+	MIDPOINT("Soon", "live midpoint price"),
+	/** The price buyers have been paying: what you'll usually get by listing and waiting a little. */
+	MARKET("Later", "live market price");
 
 	/**
 	 * When buyers pay more than this many times what sellers accept, the item barely trades and the buy price

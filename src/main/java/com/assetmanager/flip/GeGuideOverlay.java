@@ -2,10 +2,8 @@ package com.assetmanager.flip;
 
 import com.assetmanager.AssetManagerConfig;
 import com.assetmanager.keep.KeepGuard;
-import java.awt.AlphaComposite;
-import java.awt.BasicStroke;
+import com.assetmanager.ui.ButtonHighlight;
 import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -131,13 +129,11 @@ public class GeGuideOverlay extends Overlay
 		Widget qtyButton = buttons[0];
 		Widget priceButton = buttons[1];
 		List<String> missed = new ArrayList<>();
-		String qtyText = "Enter " + QuantityFormatter.formatNumber(qty);
-		if (!qtyRight && !outline(g, qtyButton, qtyText, NEXT))
+		if (!qtyRight && !outline(g, qtyButton, NEXT))
 		{
 			missed.add("Quantity: " + QuantityFormatter.formatNumber(qty));
 		}
-		String priceText = "Enter " + QuantityFormatter.formatNumber(item.getPrice()) + " gp";
-		if (!priceRight && !outline(g, priceButton, priceText, NEXT))
+		if (!priceRight && !outline(g, priceButton, NEXT))
 		{
 			missed.add("Price: " + QuantityFormatter.formatNumber(item.getPrice()) + " gp");
 		}
@@ -148,18 +144,17 @@ public class GeGuideOverlay extends Overlay
 		}
 		if (qtyRight && priceRight)
 		{
-			outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), "Confirm", GOOD);
+			outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), GOOD);
 		}
 	}
 
 	/** Any other offer: the price button until it's the suggested price, then Confirm. */
 	private void guideOffer(Graphics2D g, GeGuider.OfferPrice offer, Widget setup)
 	{
-		boolean priceRight = client.getVarpLongValue(VarPlayerID.GE_NEWOFFER_PRICE) == offer.getPrice();
+		boolean priceRight = offer.matches(client.getVarpLongValue(VarPlayerID.GE_NEWOFFER_PRICE));
 		if (!priceRight)
 		{
-			String text = "Enter " + QuantityFormatter.formatNumber(offer.getPrice()) + " gp";
-			if (!outline(g, buttons(setup)[1], text, NEXT))
+			if (!outline(g, buttons(setup)[1], NEXT))
 			{
 				Rectangle s = setup.getBounds();
 				label(g, "Price: " + QuantityFormatter.formatNumber(offer.getPrice()) + " gp", s.x + s.width / 2,
@@ -173,7 +168,7 @@ public class GeGuideOverlay extends Overlay
 		{
 			return;
 		}
-		outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), "Confirm", GOOD);
+		outline(g, client.getWidget(InterfaceID.GeOffers.SETUP_CONFIRM), GOOD);
 	}
 
 	/**
@@ -203,7 +198,7 @@ public class GeGuideOverlay extends Overlay
 	{
 		if (guide.toCollect() >= 0)
 		{
-			outline(g, client.getWidget(InterfaceID.GeOffers.COLLECTALL), "Collect", GOOD);
+			outline(g, client.getWidget(InterfaceID.GeOffers.COLLECTALL), GOOD);
 		}
 		GeGuide.Item next = guide.next();
 		int slot = guide.emptySlot();
@@ -213,25 +208,17 @@ public class GeGuideOverlay extends Overlay
 		}
 		Widget box = client.getWidget(InterfaceID.GeOffers.INDEX_0 + slot);
 		Widget buy = find(box, a -> a.equalsIgnoreCase("Create Buy offer"));
-		outline(g, buy != null ? buy : box, "Buy " + next.getName(), NEXT);
+		outline(g, buy != null ? buy : box, NEXT);
 	}
 
-	/** Outlines and labels a widget; false if it isn't showing. */
-	private static boolean outline(Graphics2D g, Widget w, String text, Color color)
+	/** Highlights a widget; false if it isn't showing. */
+	private static boolean outline(Graphics2D g, Widget w, Color color)
 	{
 		if (w == null || w.isHidden())
 		{
 			return false;
 		}
-		Rectangle b = w.getBounds();
-		Composite old = g.getComposite();
-		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.2f));
-		g.setColor(color);
-		g.fill(b);
-		g.setComposite(old);
-		g.setStroke(new BasicStroke(2));
-		g.drawRect(b.x - 1, b.y - 1, b.width + 2, b.height + 2);
-		label(g, text, b.x + b.width / 2, b.y - 4, color);
+		ButtonHighlight.draw(g, w, color);
 		return true;
 	}
 

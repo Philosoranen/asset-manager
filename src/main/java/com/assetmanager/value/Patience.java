@@ -4,18 +4,18 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * How long the player is willing to wait for Grand Exchange offers to fill when flipping. The quicker, the worse the
- * prices: an instant buy pays what sellers are asking, a patient one waits at what sellers have been accepting. More
+ * How soon the player wants Grand Exchange offers to go through, for flips and their own offers alike. The sooner,
+ * the worse the prices: Now pays what sellers are asking, Later waits at what sellers have been accepting. More
  * patience also lets more trade, up to the buy limit.
  */
 @Getter
 @RequiredArgsConstructor
 public enum Patience
 {
-	INSTANT("Instantly", 0.25, GePrice.INSTANT),
-	HOUR("Within an hour", 1, GePrice.MIDPOINT),
-	FEW_HOURS("A few hours", 4, GePrice.MARKET),
-	OVERNIGHT("Overnight", 12, GePrice.MARKET);
+	NOW("Now", 0.25, GePrice.INSTANT),
+	SOON("Soon", 1, GePrice.MIDPOINT),
+	// The buy limit's own window
+	LATER("Later", 4, GePrice.MARKET);
 
 	private final String displayName;
 	/** Hours of GE trading the player waits for. */
@@ -30,6 +30,32 @@ public enum Patience
 	public long tradesIn(long perHour)
 	{
 		return perHour < 0 ? -1 : (long) Math.floor(perHour * hours);
+	}
+
+	/**
+	 * A patience saved by an older version, which had four: Instantly, Within an hour, A few hours and Overnight.
+	 * Null if it isn't one.
+	 */
+	public static Patience fromOld(String name)
+	{
+		if (name == null)
+		{
+			return null;
+		}
+		switch (name)
+		{
+			case "INSTANT":
+				return NOW;
+			case "HOUR":
+				return SOON;
+			case "FEW_HOURS":
+			case "OVERNIGHT":
+			// Briefly called that before Later
+			case "EVENTUALLY":
+				return LATER;
+			default:
+				return null;
+		}
 	}
 
 	@Override

@@ -37,31 +37,31 @@ public class LivePricesTest
 	@Test
 	public void patientOffersBuyLowAndSellHigh()
 	{
-		assertEquals(1_011, LivePrices.offerPrice(LATEST, TRADED, true, Patience.OVERNIGHT));
-		assertEquals(1_089, LivePrices.offerPrice(LATEST, TRADED, false, Patience.OVERNIGHT));
+		assertEquals(1_011, LivePrices.offerPrice(LATEST, TRADED, true, Patience.LATER));
+		assertEquals(1_089, LivePrices.offerPrice(LATEST, TRADED, false, Patience.LATER));
 	}
 
 	@Test
 	public void instantOffersMeetTheOtherSide()
 	{
 		// Buying checks the latest against the hour's average and takes the higher, selling the lower
-		assertEquals(1_100, LivePrices.offerPrice(LATEST, TRADED, true, Patience.INSTANT));
-		assertEquals(1_000, LivePrices.offerPrice(LATEST, TRADED, false, Patience.INSTANT));
+		assertEquals(1_100, LivePrices.offerPrice(LATEST, TRADED, true, Patience.NOW));
+		assertEquals(1_000, LivePrices.offerPrice(LATEST, TRADED, false, Patience.NOW));
 	}
 
 	@Test
 	public void withinAnHourMeetsInTheMiddle()
 	{
-		assertEquals(1_055, LivePrices.offerPrice(LATEST, TRADED, true, Patience.HOUR));
-		assertEquals(1_045, LivePrices.offerPrice(LATEST, TRADED, false, Patience.HOUR));
+		assertEquals(1_055, LivePrices.offerPrice(LATEST, TRADED, true, Patience.SOON));
+		assertEquals(1_045, LivePrices.offerPrice(LATEST, TRADED, false, Patience.SOON));
 	}
 
 	@Test
 	public void noPriceWhenItCantBeReliedOn()
 	{
-		assertEquals(0, LivePrices.offerPrice(null, TRADED, true, Patience.HOUR));
-		assertEquals(0, LivePrices.offerPrice(LATEST, new LivePrices.Volume(0, 0, 0, 0), false, Patience.HOUR));
+		assertEquals(0, LivePrices.offerPrice(null, TRADED, true, Patience.SOON));
+		assertEquals(0, LivePrices.offerPrice(LATEST, new LivePrices.Volume(0, 0, 0, 0), false, Patience.SOON));
 		// Buyers paying over twice what sellers accept: barely trades
-		assertEquals(0, LivePrices.offerPrice(new LivePrices.Price(5_000, 1_000), HOUR, false, Patience.HOUR));
+		assertEquals(0, LivePrices.offerPrice(new LivePrices.Price(5_000, 1_000), HOUR, false, Patience.SOON));
 	}
 }
