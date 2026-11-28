@@ -147,6 +147,8 @@ public class GeGuider implements KeyListener
 	private final List<Widget> fillWidgets = new ArrayList<>();
 	/** Beside the offer's Confirm button: a label and a price for each of Now, Soon and Later. Empty when not shown. */
 	private final List<Widget> setupWidgets = new ArrayList<>();
+	/** Beside Confirm when an offer has no suggested prices because live prices are off or loading; null if none. */
+	private Widget setupHint;
 	/** The price choice under the mouse; -1 if none. */
 	private int hoverOption = -1;
 	/** The chatbox's last question, logged when it changes. */
@@ -313,6 +315,7 @@ public class GeGuider implements KeyListener
 	{
 		clearFill();
 		clearSetupPrices();
+		clearSetupHint();
 		if (lastSearchedSet)
 		{
 			lastSearchedSet = false;
@@ -528,26 +531,12 @@ public class GeGuider implements KeyListener
 	 */
 	public OfferPrice offerPrice()
 	{
-		Widget setup = client.getWidget(InterfaceID.GeOffers.SETUP);
-		if (setup == null || setup.isHidden())
-		{
-			return null;
-		}
-		GeGuide g = guide;
-		if (g != null && setupItem(g) != null)
-		{
-			return null;
-		}
-		boolean buy = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) != GE_SELL;
-		if (buy ? !config.geOfferBuyPrice() : !config.geOfferSellPrice())
-		{
-			return null;
-		}
-		int itemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
+		int itemId = suggestedItem();
 		if (itemId <= 0)
 		{
 			return null;
 		}
+		boolean buy = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) != GE_SELL;
 		Patience patience = config.gePatience();
 		LivePrices.Info info = livePrices.info(itemId);
 		int quantity = client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY);
@@ -565,6 +554,45 @@ public class GeGuider implements KeyListener
 			options.add(new PriceOption(p.getDisplayName(), p, price, note));
 		}
 		return new OfferPrice(buy, options, patience.ordinal());
+	}
+
+	/**
+	 * The item of the buy or sell offer being set up, if it should get suggested prices: not the flip being bought
+	 * (it has its own price), and that side isn't turned off. -1 if none.
+	 */
+	private int suggestedItem()
+	{
+		Widget setup = client.getWidget(InterfaceID.GeOffers.SETUP);
+		if (setup == null || setup.isHidden())
+		{
+			return -1;
+		}
+		GeGuide g = guide;
+		if (g != null && setupItem(g) != null)
+		{
+			return -1;
+		}
+		boolean buy = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) != GE_SELL;
+		if (buy ? !config.geOfferBuyPrice() : !config.geOfferSellPrice())
+		{
+			return -1;
+		}
+		int itemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
+		return itemId <= 0 ? -1 : itemId;
+	}
+
+	/**
+	 * Why an offer being set up has no suggested prices, when it's because live prices are off or still loading;
+	 * null otherwise (there are prices, or the item's can't be relied on).
+	 */
+	private String noPricesHint()
+	{
+		if (livePrices.isAvailable() || suggestedItem() <= 0)
+		{
+			return null;
+		}
+		return config.livePrices() ? "Loading live GE prices..."
+			: "Turn on Live GE prices in Asset Manager's settings for suggested prices";
 	}
 
 	/**
@@ -753,8 +781,11 @@ public class GeGuider implements KeyListener
 		if (offer == null || confirm.isHidden() || layer == null || layer.getType() != WidgetType.LAYER)
 		{
 			clearSetupPrices();
+			boolean shown = confirm != null && !confirm.isHidden() && layer != null && layer.getType() == WidgetType.LAYER;
+			updateSetupHint(confirm, layer, offer == null && shown ? noPricesHint() : null);
 			return;
 		}
+		clearSetupHint();
 		List<PriceOption> options = offer.getOptions();
 		boolean current = setupWidgets.size() == options.size() * 2
 			&& setupWidgets.stream().allMatch(w -> isChild(layer, w));
@@ -834,6 +865,42 @@ public class GeGuider implements KeyListener
 		if (!text.equals(w.getText()))
 		{
 			w.setText(text);
+		}
+	}
+
+	/** Where the prices would be beside Confirm, why there aren't any; hidden if {@code hint} is null. */
+	private void updateSetupHint(Widget confirm, Widget layer, String hint)
+	{
+		if (hint == null)
+		{
+			clearSetupHint();
+			return;
+		}
+		if (setupHint == null || !isChild(layer, setupHint))
+		{
+			clearSetupHint();
+			int x = confirm.getRelativeX() + confirm.getWidth() + SETUP_GAP;
+			int width = Math.min(SETUP_MAX_WIDTH, layer.getWidth() - x - SETUP_MARGIN);
+			if (width < SETUP_MIN_WIDTH)
+			{
+				return;
+			}
+			int height = SETUP_LINE * 3;
+			setupHint = text(layer, x, confirm.getRelativeY() + (confirm.getHeight() - height) / 2, width, height,
+				WidgetTextAlignment.LEFT);
+			setupHint.setLineHeight(SETUP_LINE);
+			setupHint.setTextColor(GE_TEXT);
+			setupHint.setTextShadowed(true);
+		}
+		setText(setupHint, hint);
+	}
+
+	private void clearSetupHint()
+	{
+		if (setupHint != null)
+		{
+			setupHint.setHidden(true);
+			setupHint = null;
 		}
 	}
 

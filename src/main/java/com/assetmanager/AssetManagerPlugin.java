@@ -1167,7 +1167,7 @@ public class AssetManagerPlugin extends Plugin
 		publish(new PanelState(mode, in.balance, cofferTracker.isKnown(), cofferTracker.getSource(), cofferTracker.getUpdatedAt(),
 			in.skulled, in.protectItem, in.estimate, plan, in.target, in.peakFee, config.minCofferTarget(), keepRules.asMap().size(), perks,
 			bankCoins, config.targetDeaths(), bankItems == null ? null : destinations, restockedBy(shopStock, destinations, now),
-			shopStock.busy(now), flips, config.bestBuys(), geFlips, Flips.destination(mode, config.flipDest()), config.flipSort(), flipCoins(),
+			shopStock.busy(now), flips, config.bestBuys(), geFlips, config.livePrices(), Flips.destination(mode, config.flipDest()), config.flipSort(), flipCoins(),
 			config.geOrder(), livePrices.hasVolumes(), config.shopEvenHops(), GeGuider.view(geGuider.getGuide()), heldForFlips()));
 	}
 

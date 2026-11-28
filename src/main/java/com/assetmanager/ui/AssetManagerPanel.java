@@ -677,6 +677,34 @@ public class AssetManagerPanel extends PluginPanel
 		return l;
 	}
 
+	/**
+	 * What the Flipping tab is missing without live GE prices, and how to turn them on; null if they're loaded or the
+	 * account can't use the GE.
+	 */
+	private static String livePricesNote(PanelState state)
+	{
+		if (!state.getAccountMode().canUseGrandExchange() || state.isGeFlips())
+		{
+			return null;
+		}
+		if (state.isLivePricesOn())
+		{
+			return "Loading live GE prices...";
+		}
+		String turnOn = " Turn on Live GE prices under GE prices in Asset Manager's settings.";
+		switch (state.getFlipDest())
+		{
+			case SHOP:
+				return "Live GE prices are off. Selling to shops is for what you buy on the GE, so nothing can be listed"
+					+ " without them." + turnOn;
+			case GE:
+				return "Live GE prices are off, so these use RuneLite's 30-minute average price and can't tell how many"
+					+ " the GE will take." + turnOn;
+			default:
+				return "Live GE prices are off, so only shop buys are listed, not buying on the GE." + turnOn;
+		}
+	}
+
 	private void addFlipsSection(PanelState state)
 	{
 		addGap(6);
@@ -688,11 +716,11 @@ public class AssetManagerPanel extends PluginPanel
 		}
 		List<String> notes = new ArrayList<>();
 		Flip.Dest flipDest = state.getFlipDest();
-		if (state.getAccountMode().canUseGrandExchange() && flipDest != Flip.Dest.GE && !state.isGeFlips())
+		String live = livePricesNote(state);
+		if (live != null)
 		{
-			notes.add("<font color='#FF9800'>" + (flipDest == Flip.Dest.SHOP ? "Selling to shops is for what you buy on the GE, so it"
-				: "Including what you could buy on the GE") + " needs Live GE prices on in the settings (if they're on, prices are"
-				+ " still loading).</font>");
+			addRow(text(live, WARN));
+			addGap(4);
 		}
 		if (flipDest == Flip.Dest.GE)
 		{
@@ -712,7 +740,7 @@ public class AssetManagerPanel extends PluginPanel
 			addRow(text("Carry some coins to see flips. They only spend the coins in your inventory and GE buy offers, so take"
 				+ " out as much as you want to flip with.", Color.LIGHT_GRAY));
 		}
-		else if (flips.isEmpty())
+		else if (flips.isEmpty() && (live == null || flipDest != Flip.Dest.SHOP))
 		{
 			addRow(text("Nothing is worth flipping right now with the " + gp(state.getFlipCoins())
 				+ " in your inventory and GE buy offers.", Color.LIGHT_GRAY));

@@ -54,6 +54,8 @@ public class PanelState
 	boolean flipsEnabled;
 	/** Whether GE-bought flips are included: the account can use the GE and live prices are on and loaded. */
 	boolean geFlips;
+	/** Whether Live GE prices are turned on in the settings (they may still be loading). */
+	boolean livePricesOn;
 	/** Where the flips cash out: the player's choice, if their account can. */
 	Flip.Dest flipDest;
 	/** How the flips are ordered. */
